@@ -157,6 +157,8 @@ runs:
     - name: Exchange GitHub OIDC token for WordLift keys
       id: exchange_keys
       if: ${{ inputs.wordlift_accounts != '' }}
+      # The exchange is best effort: without Python or on any crash, worai uses the secret.
+      continue-on-error: true
       shell: bash
       run: '"$(command -v python3 || command -v python)" "$GITHUB_ACTION_PATH/scripts/exchange-wordlift-keys.py"'
       env:

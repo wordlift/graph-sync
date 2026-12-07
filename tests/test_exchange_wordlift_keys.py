@@ -176,14 +176,14 @@ class ExchangeTest(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual(1, len(opener.exchange_requests))
         self.assertIn("HTTP 400 invalid_target / Bad target", out)
-        self.assertIn("using the existing secret", out)
+        self.assertIn("falling back to K from the workflow env", out)
         self.assertNotIn("old-secret", out)
         self.assertIsNone(self.keys_file())
 
-    def test_client_error_without_secret_warns_worai_may_fail(self):
+    def test_rate_limit_falls_back_without_retry(self):
         code, out = self.run_script("K=1", FakeOpener([http_error(429, {})]))
         self.assertIn("HTTP 429", out)
-        self.assertIn("no secret either", out)
+        self.assertIn("falling back to K", out)
 
     def test_server_errors_are_retried_then_succeed(self):
         opener = FakeOpener([http_error(503, {}), urllib.error.URLError("down"), ok()])
@@ -201,7 +201,7 @@ class ExchangeTest(unittest.TestCase):
         self.assertIsNone(self.keys_file())
 
     def test_unexpected_response_is_rejected(self):
-        for payload in ({"access_token": "not-a-wle-key"}, {}, ["x"]):
+        for payload in ({"access_token": "not-a-wle-key"}, {"access_token": "wle_a\nX=1"}, {}, ["x"]):
             with self.subTest(payload=payload):
                 _, out = self.run_script("K=1", FakeOpener([payload]))
                 self.assertIn("response has no WordLift key", out)
@@ -232,6 +232,36 @@ class ExchangeTest(unittest.TestCase):
 
         _, out = self.run_script("K=1", EmptyOidc())
         self.assertIn("OIDC token response has no token", out)
+
+    def test_non_object_oidc_response_keeps_earlier_keys(self):
+        class Opener(FakeOpener):
+            def __call__(self, request, timeout):
+                if request.full_url.startswith("https://oidc.example") and self.counter == 1:
+                    self.oidc_requests.append(request)
+                    return FakeResponse(b"[]")
+                return super().__call__(request, timeout)
+
+        _, out = self.run_script("K_A=1\nK_B=2", Opener([ok("wle_a")]))
+        self.assertIn("OIDC token response has no token", out)
+        self.assertEqual("K_A=wle_a\n", Path(self.keys_file()).read_text())
+
+    def test_unexpected_error_in_one_entry_keeps_others(self):
+        class Opener(FakeOpener):
+            def __call__(self, request, timeout):
+                if self.exchange_requests and request.full_url == ex.TOKEN_EXCHANGE_URL:
+                    raise KeyError("boom")
+                return super().__call__(request, timeout)
+
+        _, out = self.run_script("K_A=1\nK_B=2", Opener([ok("wle_a")]))
+        self.assertIn("unexpected KeyError", out)
+        self.assertNotIn("boom", out)
+        self.assertEqual("K_A=wle_a\n", Path(self.keys_file()).read_text())
+
+    def test_server_text_cannot_inject_workflow_commands(self):
+        title = "x\n::stop-commands::tok\r%"
+        _, out = self.run_script("K=1", FakeOpener([http_error(400, {"error": "invalid_grant", "title": title})]))
+        self.assertNotIn("\n::stop-commands", out)
+        self.assertIn("x%0A::stop-commands::tok%0D%25", out)
 
     def test_main_never_fails_on_unexpected_error(self):
         original = ex.run

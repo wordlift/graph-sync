@@ -31,7 +31,7 @@ TOKEN_EXCHANGE_URL = "https://api.wordlift.io/token-exchanges"
 GRANT_TYPE = "urn:ietf:params:oauth:grant-type:token-exchange"
 SUBJECT_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:jwt"
 REQUESTED_TOKEN_TYPE = "urn:wordlift:params:oauth:token-type:api-key"
-KEY_PREFIX = "wle_"
+KEY_RE = re.compile(r"^wle_[A-Za-z0-9_]+$")
 TIMEOUT_SECONDS = 30
 MAX_ATTEMPTS = 3
 
@@ -59,8 +59,13 @@ def log(message: str) -> None:
     print(message, flush=True)
 
 
+def _escape_command_data(value: str) -> str:
+    # Workflow command data escaping, so server text cannot inject commands.
+    return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
 def warn(message: str) -> None:
-    log(f"::warning title=graph-sync token exchange::{message}")
+    log(f"::warning title=graph-sync token exchange::{_escape_command_data(message)}")
 
 
 def mask(value: str) -> None:
@@ -113,11 +118,12 @@ def fetch_oidc_token(env: dict, opener: Opener) -> str:
         headers={"Authorization": f"bearer {env['ACTIONS_ID_TOKEN_REQUEST_TOKEN']}"},
     )
     try:
-        token = _read_json(opener(request, TIMEOUT_SECONDS)).get("value")
+        body = _read_json(opener(request, TIMEOUT_SECONDS))
     except urllib.error.HTTPError as error:
         raise ExchangeError(f"GitHub OIDC token request failed: HTTP {error.code}", error.code >= 500)
     except (urllib.error.URLError, OSError, ValueError) as error:
         raise ExchangeError(f"GitHub OIDC token request failed: {type(error).__name__}", True)
+    token = body.get("value") if isinstance(body, dict) else None
     if not isinstance(token, str) or not token:
         raise ExchangeError("GitHub OIDC token response has no token")
     mask(token)
@@ -159,7 +165,7 @@ def exchange(entry: Entry, subject_token: str, opener: Opener) -> dict:
     except (urllib.error.URLError, OSError, ValueError) as error:
         raise ExchangeError(f"request failed: {type(error).__name__}", True)
     key = payload.get("access_token") if isinstance(payload, dict) else None
-    if not isinstance(key, str) or not key.startswith(KEY_PREFIX):
+    if not isinstance(key, str) or not KEY_RE.match(key):
         raise ExchangeError("response has no WordLift key")
     mask(key)
     return payload
@@ -203,9 +209,12 @@ def run(env: dict, opener: Opener = _default_opener, sleep: Callable[[float], No
     for entry in entries:
         try:
             payload = mint(entry, env, opener, sleep)
-        except ExchangeError as error:
-            fallback = "the existing secret" if env.get(entry.env_var) else "no secret either, so worai may fail"
-            warn(f"token exchange failed for {entry.env_var} (account {entry.account_id}): {error}; using {fallback}")
+        except Exception as error:  # noqa: BLE001 - one entry's failure must not drop the others
+            reason = str(error) if isinstance(error, ExchangeError) else f"unexpected {type(error).__name__}"
+            warn(
+                f"token exchange failed for {entry.env_var} (account {entry.account_id}): {reason}; "
+                f"falling back to {entry.env_var} from the workflow env (the existing secret)"
+            )
             continue
         keys[entry.env_var] = payload["access_token"]
         log(

@@ -37,7 +37,7 @@
 
 ## Future
 
-- [ ] Promote `v6` to `v6.12.x` after the Morgan Stanley OIDC pilot (KEY-07), then migrate the other repos (KEY-10).
+- [ ] Promote `v6` to `v6.12.x` after the one-repo OIDC pilot (KEY-07), then migrate the other repos (KEY-10).
 
 - [x] Add automated release workflow for version tags and major/minor alias tag force updates.
 - [ ] Add a dedicated preflight workflow that validates Marketplace checklist fields before tagging.

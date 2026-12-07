@@ -5,9 +5,11 @@
 load_wordlift_keys() {
   local keys_file="${WORDLIFT_KEYS_FILE:-}"
   [[ -n "$keys_file" && -f "$keys_file" ]] || return 0
-  local name value
-  while IFS='=' read -r name value || [[ -n "$name" ]]; do
-    if [[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -n "$value" ]]; then
+  local line name value
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    name="${line%%=*}"
+    value="${line#*=}"
+    if [[ "$line" == *=* && "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -n "$value" ]]; then
       export "$name=$value"
       echo "Using exchanged WordLift key for $name."
     fi

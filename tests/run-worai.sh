@@ -136,6 +136,7 @@ fi
 
 # Case: without a keys file the secret is used as before
 code=$(run_case legacy_key "${BASE_ENV[@]}" WORAI_API_KEY_FILE="$TMP_DIR/api-key.txt" WORDLIFT_API_KEY="legacy" INPUT_PROFILE="demo" INPUT_WORKING_DIRECTORY="$ROOT_DIR" "$SCRIPT")
+assert_eq "0" "$code" "legacy key run should succeed"
 assert_eq "legacy" "$(cat "$TMP_DIR/api-key.txt")" "worai should see the secret without a keys file"
 
 if [[ "$fail_count" -ne 0 ]]; then
