@@ -27,7 +27,9 @@ GitHub Action to install `worai`, install Python Playwright + Chromium, and run:
 | `cache_enabled`      | No       | `true`     | Enables dependency cache for pip and Playwright browser binaries when truthy (`true/1/yes`).                       |
 | `output_dir`         | No       | `''`       | Directory for output artifacts (`graph_sync_report.md`, `graph_sync_failures.csv`). When set, the report is written and published to the job summary. Requires `worai>=6.19.0`; silently skipped on older versions. |
 | `cache_key_suffix`   | No       | `''`       | Optional cache key suffix. When empty, action derives `<worai_version>-<playwright_version>-<playwright_browser>`. |
-| `wordlift_accounts`  | No       | `''`       | Newline list of `[profile:]ENV_VAR=account_id`. Mints a short-lived WordLift key per selected entry from the job's GitHub OIDC token; see [Keyless WordLift keys](#keyless-wordlift-keys-github-oidc). |
+| `wordlift_account_id` | No      | `''`       | WordLift account id of the selected profile. Mints a short-lived WordLift key from the job's GitHub OIDC token; see [Keyless WordLift keys](#keyless-wordlift-keys-github-oidc). |
+| `wordlift_api_key_env` | No     | `WORDLIFT_API_KEY` | Variable that receives the key minted for `wordlift_account_id`; must be the one the profile's `api_key` interpolates. |
+| `wordlift_accounts`  | No       | `''`       | Advanced: newline list of `[profile:]ENV_VAR=account_id`, for several keys in one job. `wordlift_account_id` wins for the same variable. |
 | `graph_kpis_enabled` | No       | `false`    | When truthy, export the graph after a successful sync, then calculate and upload a graph KPI snapshot. |
 | `graph_kpis_snapshot_date` | No | `''`       | Snapshot date for the KPI upload as `YYYY-MM-DD`. Defaults to the current UTC date. |
 | `graph_kpis_api_url` | No | `https://api.wordlift.io` | HTTPS origin URL for WordLift graph KPI APIs. |
@@ -153,7 +155,7 @@ The selected profile must expose `api_key`, either as a literal value or an envi
 
 ## Keyless WordLift keys (GitHub OIDC)
 
-Since `v6.12.0` the action can mint a short-lived WordLift key (`wle_…`, 6 h by default) for each run instead of
+Since `v6.12.0` (`wordlift_account_id` since `v6.13.0`) the action can mint a short-lived WordLift key (`wle_…`, 6 h by default) for each run instead of
 reading a long-lived `WORDLIFT_API_KEY` secret. The account's owner or a WordLift admin must first turn on the
 account's graph-sync workload-identity binding (`PUT /accounts/{account_id}/graph-sync/workload-identity`).
 
@@ -167,26 +169,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: wordlift/graph-sync@v6.12.0
+      - uses: wordlift/graph-sync@v6.13.0
         with:
           profile: default
-          wordlift_accounts: |
-            WORDLIFT_API_KEY=12345
-        env:
-          WORDLIFT_API_KEY: ${{ secrets.WORDLIFT_API_KEY }}   # fallback, remove once OIDC runs are green
+          wordlift_account_id: "12345"
+        # Optional fallback while you try it out; remove once OIDC runs are green.
+        # env:
+        #   WORDLIFT_API_KEY: ${{ secrets.WORDLIFT_API_KEY }}
 ```
 
-- Each line is `[profile:]ENV_VAR=account_id`. `ENV_VAR` is the variable the profile's `api_key` interpolates
-  (for example `api_key = "${WORDLIFT_API_KEY}"`). Lines with a `profile:` prefix are used only when that profile
-  runs; lines without one are used for every profile. Blank lines and `#` comments are ignored.
-  Multi-profile repos list one line per profile, for example `avalara:WORDLIFT_API_KEY_AVALARA=67890`.
-- For each selected line the action requests a GitHub OIDC token with audience `https://api.wordlift.io`, exchanges
+- `wordlift_account_id` is the account of the selected profile. The key is exported as `WORDLIFT_API_KEY`, the
+  variable generated `worai.toml` files interpolate (`api_key = "${WORDLIFT_API_KEY}"`); set
+  `wordlift_api_key_env` when the profile reads another one. A matrix over profiles can pass
+  `wordlift_account_id: ${{ matrix.account_id }}`.
+- Advanced: `wordlift_accounts` mints several keys in one job, one `[profile:]ENV_VAR=account_id` per line.
+  Lines with a `profile:` prefix are used only when that profile runs; lines without one are used for every
+  profile. Blank lines and `#` comments are ignored. `wordlift_account_id` wins for the same variable.
+- For each selected account the action requests a GitHub OIDC token with audience `https://api.wordlift.io`, exchanges
   it at `POST https://api.wordlift.io/token-exchanges` (RFC 8693, `audience=account:<id>`), masks the key with
-  `::add-mask::`, and hands it to `worai` (sync and graph KPI steps only) as `ENV_VAR`. The key is kept in a 0600
+  `::add-mask::`, and hands it to `worai` (sync and graph KPI steps only) in that variable. The key is kept in a 0600
   file under `RUNNER_TEMP`, removed at the end of the action, and never exported to later workflow steps.
 - **Fallback:** if `id-token: write` is missing or an exchange fails (after retrying 5xx/network errors twice), the
-  action logs a warning naming the variable and account (never a value) and `worai` uses the `ENV_VAR` the caller
-  set, typically the existing secret. The step itself never fails the job.
+  action logs a warning naming the variable and account (never a value) and `worai` uses the variable the caller
+  set, typically the existing secret (if none is set, the sync fails). The step itself never fails the job.
 - The binding accepts only the repo's `graph-sync.yml` workflow on `refs/heads/main` for `schedule`,
   `workflow_dispatch` and `push` events, so runs from other branches or pull requests fall back to the secret.
 

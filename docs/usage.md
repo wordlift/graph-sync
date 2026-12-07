@@ -52,9 +52,11 @@ When `config_path` is not provided, `worai` discovers config in this order:
 
 ## Keyless WordLift Keys
 
-Set `wordlift_accounts` (`[profile:]ENV_VAR=account_id` per line) and grant `permissions: id-token: write` to mint a
-6 h WordLift key per run through `POST https://api.wordlift.io/token-exchanges`. The account's graph-sync
-workload-identity binding must be on. Any failure falls back to the `ENV_VAR` secret with a warning. See the
+Set `wordlift_account_id` and grant `permissions: id-token: write` to mint a 6 h WordLift key per run through
+`POST https://api.wordlift.io/token-exchanges`; the key is exported as `WORDLIFT_API_KEY` (or
+`wordlift_api_key_env`). `wordlift_accounts` (`[profile:]ENV_VAR=account_id` per line) mints several keys in one
+job. The account's graph-sync workload-identity binding must be on. Any failure falls back, with a warning, to the
+variable's existing value (typically a secret), if any. See the
 README section "Keyless WordLift keys (GitHub OIDC)".
 
 ## Graph KPI Upload

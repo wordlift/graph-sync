@@ -11,7 +11,7 @@
 - `scripts/run-worai.sh`: runtime wrapper that validates inputs and runs `worai`.
 - `scripts/run-graph-kpis.sh`: optional post-sync graph export, audit, and KPI snapshot upload wrapper.
 - `scripts/graph-kpis.py`: helper for graph KPI profile key resolution, account id parsing, and payload generation.
-- `scripts/exchange-wordlift-keys.py`: exchanges the job's GitHub OIDC token for short-lived WordLift keys (`wordlift_accounts`).
+- `scripts/exchange-wordlift-keys.py`: exchanges the job's GitHub OIDC token for short-lived WordLift keys (`wordlift_account_id`, `wordlift_accounts`).
 - `scripts/load-wordlift-keys.sh`: exports exchanged keys for `worai` in the run scripts.
 - `tests/exchange-wordlift-keys.sh`, `tests/test_exchange_wordlift_keys.py`: key exchange and loader tests.
 - `tests/run-worai.sh`: local test suite for wrapper behavior, including `debug` and `log_level`.

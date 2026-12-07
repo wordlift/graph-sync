@@ -57,8 +57,16 @@ inputs:
     description: "Available memory in GiB passed to the resource monitor."
     required: false
     default: "4"
+  wordlift_account_id:
+    description: "WordLift account id of the selected profile. Mints a 6 h WordLift key by exchanging the job's GitHub OIDC token (needs 'permissions: id-token: write') and exports it as wordlift_api_key_env; on failure the variable's existing value (if any) is used."
+    required: false
+    default: ""
+  wordlift_api_key_env:
+    description: "Environment variable that receives the key minted for wordlift_account_id; it must be the one the profile's api_key interpolates."
+    required: false
+    default: "WORDLIFT_API_KEY"
   wordlift_accounts:
-    description: "Optional newline list of '[profile:]ENV_VAR=account_id'. Mints a 6 h WordLift key per selected entry by exchanging the job's GitHub OIDC token (needs 'permissions: id-token: write'); on failure the existing ENV_VAR secret is used."
+    description: "Advanced: newline list of '[profile:]ENV_VAR=account_id', for several keys in one job. Mints a key per selected entry like wordlift_account_id; wordlift_account_id wins for the same variable."
     required: false
     default: ""
   graph_kpis_enabled:
@@ -156,12 +164,14 @@ runs:
 
     - name: Exchange GitHub OIDC token for WordLift keys
       id: exchange_keys
-      if: ${{ inputs.wordlift_accounts != '' }}
+      if: ${{ inputs.wordlift_account_id != '' || inputs.wordlift_accounts != '' }}
       # The exchange is best effort: without Python or on any crash, worai uses the secret.
       continue-on-error: true
       shell: bash
       run: '"$(command -v python3 || command -v python)" "$GITHUB_ACTION_PATH/scripts/exchange-wordlift-keys.py"'
       env:
+        INPUT_WORDLIFT_ACCOUNT_ID: ${{ inputs.wordlift_account_id }}
+        INPUT_WORDLIFT_API_KEY_ENV: ${{ inputs.wordlift_api_key_env }}
         INPUT_WORDLIFT_ACCOUNTS: ${{ inputs.wordlift_accounts }}
         INPUT_PROFILE: ${{ inputs.profile }}
 

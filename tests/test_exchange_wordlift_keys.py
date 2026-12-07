@@ -107,6 +107,46 @@ class ExchangeTest(unittest.TestCase):
         self.assertEqual([ex.Entry("K", "2", "a")], ex.select_entries(entries, "a"))
         self.assertEqual([ex.Entry("K", "1")], ex.select_entries(entries, "c"))
 
+    def test_account_id_defaults_to_wordlift_api_key(self):
+        opener = FakeOpener([ok()])
+        code, _ = self.run_script("", opener, INPUT_WORDLIFT_ACCOUNT_ID=" 1507914 ")
+        self.assertEqual(0, code)
+        self.assertEqual(f"WORDLIFT_API_KEY={SECRET_KEY}\n", Path(self.keys_file()).read_text())
+        form = dict(urllib.parse.parse_qsl(opener.exchange_requests[0].data.decode()))
+        self.assertEqual("account:1507914", form["audience"])
+
+    def test_account_id_uses_custom_env_and_wins_over_accounts(self):
+        opener = FakeOpener([ok("wle_A"), ok("wle_B")])
+        code, _ = self.run_script(
+            "WORDLIFT_API_KEY_AV=1\nOTHER=2",
+            opener,
+            INPUT_WORDLIFT_ACCOUNT_ID="3",
+            INPUT_WORDLIFT_API_KEY_ENV="WORDLIFT_API_KEY_AV",
+        )
+        self.assertEqual(0, code)
+        audiences = [dict(urllib.parse.parse_qsl(r.data.decode()))["audience"] for r in opener.exchange_requests]
+        self.assertEqual(["account:3", "account:2"], audiences)
+        self.assertEqual("WORDLIFT_API_KEY_AV=wle_A\nOTHER=wle_B\n", Path(self.keys_file()).read_text())
+
+    def test_account_id_wins_over_profile_scoped_accounts_line(self):
+        opener = FakeOpener([ok()])
+        self.run_script("default:WORDLIFT_API_KEY=1", opener, INPUT_WORDLIFT_ACCOUNT_ID="3")
+        audiences = [dict(urllib.parse.parse_qsl(r.data.decode()))["audience"] for r in opener.exchange_requests]
+        self.assertEqual(["account:3"], audiences)
+
+    def test_invalid_account_id_or_env_is_ignored_with_a_warning(self):
+        for extra in (
+            {"INPUT_WORDLIFT_ACCOUNT_ID": "abc"},
+            {"INPUT_WORDLIFT_ACCOUNT_ID": "1", "INPUT_WORDLIFT_API_KEY_ENV": "BAD-NAME"},
+        ):
+            opener = FakeOpener()
+            code, out = self.run_script("", opener, **extra)
+            self.assertEqual(0, code)
+            self.assertIn("::warning title=graph-sync token exchange::wordlift_", out)
+            self.assertIn("No WordLift account selected", out)
+            self.assertEqual([], opener.exchange_requests)
+            self.assertIsNone(self.keys_file())
+
     def test_success_writes_masked_key_file_and_logs_no_secret(self):
         opener = FakeOpener([ok()])
         code, out = self.run_script("WORDLIFT_API_KEY=123", opener)
@@ -158,7 +198,7 @@ class ExchangeTest(unittest.TestCase):
         self.assertEqual(0, code)
         self.assertEqual([], opener.oidc_requests)
         self.assertIsNone(self.keys_file())
-        self.assertIn("selects no account", out)
+        self.assertIn("No WordLift account selected", out)
 
     def test_missing_id_token_permission_falls_back(self):
         opener = FakeOpener()
