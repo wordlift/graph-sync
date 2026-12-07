@@ -50,6 +50,13 @@ When `config_path` is not provided, `worai` discovers config in this order:
 - `~/.config/worai/config.toml`
 - `~/.worai.toml`
 
+## Keyless WordLift Keys
+
+Set `wordlift_accounts` (`[profile:]ENV_VAR=account_id` per line) and grant `permissions: id-token: write` to mint a
+6 h WordLift key per run through `POST https://api.wordlift.io/token-exchanges`. The account's graph-sync
+workload-identity binding must be on. Any failure falls back to the `ENV_VAR` secret with a warning. See the
+README section "Keyless WordLift keys (GitHub OIDC)".
+
 ## Graph KPI Upload
 
 - Disabled by default with `graph_kpis_enabled: false`.

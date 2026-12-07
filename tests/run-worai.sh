@@ -45,6 +45,7 @@ if [[ "$1" == "version" ]]; then
 fi
 printf '%s\n' "$*" > "$WORAI_ARGS_FILE"
 printf '%s\n' "${WORAI_LOG_LEVEL:-}" > "$WORAI_LOG_LEVEL_FILE"
+printf '%s\n' "${WORDLIFT_API_KEY:-}" > "${WORAI_API_KEY_FILE:-/dev/null}"
 EOS
 chmod +x "$FAKE_BIN/worai"
 
@@ -123,6 +124,19 @@ args=$(cat "$TMP_DIR/args.txt")
 assert_eq "--profile demo graph sync run" "$args" "output_dir should be skipped for old worai"
 stderr=$(cat "$TMP_DIR/output_dir_old.err")
 assert_eq "warning: installed worai (6.18.0) does not support --output-dir; output artifacts will not be written" "$stderr" "old worai should emit a warning about missing --output-dir support"
+
+# Case: an exchanged key file overrides the caller's secret (KEY-07)
+printf 'WORDLIFT_API_KEY=wle_exchanged\n' > "$TMP_DIR/keys.env"
+code=$(run_case exchanged_key "${BASE_ENV[@]}" WORAI_API_KEY_FILE="$TMP_DIR/api-key.txt" WORDLIFT_API_KEY="legacy" WORDLIFT_KEYS_FILE="$TMP_DIR/keys.env" INPUT_PROFILE="demo" INPUT_WORKING_DIRECTORY="$ROOT_DIR" "$SCRIPT")
+assert_eq "0" "$code" "exchanged key run should succeed"
+assert_eq "wle_exchanged" "$(cat "$TMP_DIR/api-key.txt")" "worai should see the exchanged key"
+if grep -q wle_exchanged "$TMP_DIR/exchanged_key.out" "$TMP_DIR/exchanged_key.err"; then
+  assert_eq "no key in logs" "key in logs" "exchanged key must not be printed"
+fi
+
+# Case: without a keys file the secret is used as before
+code=$(run_case legacy_key "${BASE_ENV[@]}" WORAI_API_KEY_FILE="$TMP_DIR/api-key.txt" WORDLIFT_API_KEY="legacy" INPUT_PROFILE="demo" INPUT_WORKING_DIRECTORY="$ROOT_DIR" "$SCRIPT")
+assert_eq "legacy" "$(cat "$TMP_DIR/api-key.txt")" "worai should see the secret without a keys file"
 
 if [[ "$fail_count" -ne 0 ]]; then
   echo "\n$fail_count test(s) failed, $pass_count passed"

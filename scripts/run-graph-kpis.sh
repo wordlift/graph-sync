@@ -142,6 +142,10 @@ if [[ -n "$export_endpoint" ]]; then
 fi
 cmd+=("--timeout" "$timeout_seconds" "$export_file")
 
+# shellcheck source=scripts/load-wordlift-keys.sh
+source "$(dirname "${BASH_SOURCE[0]}")/load-wordlift-keys.sh"
+load_wordlift_keys
+
 cd "$working_directory"
 printf 'Running graph export for KPI calculation.\n'
 if [[ -n "$log_level_lower" ]]; then

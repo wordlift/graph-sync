@@ -1,0 +1,249 @@
+"""Unit tests for scripts/exchange-wordlift-keys.py (KEY-07)."""
+import importlib.util
+import io
+import json
+import os
+import stat
+import sys
+import tempfile
+import unittest
+import urllib.error
+import urllib.parse
+from contextlib import redirect_stdout
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "exchange-wordlift-keys.py"
+spec = importlib.util.spec_from_file_location("exchange_wordlift_keys", SCRIPT)
+ex = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = ex
+spec.loader.exec_module(ex)
+
+OIDC_URL = "https://oidc.example/token?api-version=2.0"
+SECRET_KEY = "wle_SECRETvalue123"
+
+
+class FakeResponse(io.BytesIO):
+    def __enter__(self):
+        return self
+
+
+def http_error(code, body):
+    return urllib.error.HTTPError(ex.TOKEN_EXCHANGE_URL, code, "err", {}, io.BytesIO(json.dumps(body).encode()))
+
+
+class FakeOpener:
+    """Serves OIDC tokens and a scripted list of exchange outcomes."""
+
+    def __init__(self, exchange_outcomes=None, oidc_outcomes=None):
+        self.exchange_outcomes = list(exchange_outcomes or [])
+        self.oidc_outcomes = list(oidc_outcomes or [])
+        self.oidc_requests = []
+        self.exchange_requests = []
+        self.counter = 0
+
+    def __call__(self, request, timeout):
+        if request.full_url.startswith("https://oidc.example"):
+            self.oidc_requests.append(request)
+            if self.oidc_outcomes:
+                outcome = self.oidc_outcomes.pop(0)
+                if isinstance(outcome, Exception):
+                    raise outcome
+            self.counter += 1
+            return FakeResponse(json.dumps({"value": f"jwt-{self.counter}"}).encode())
+        self.exchange_requests.append(request)
+        outcome = self.exchange_outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return FakeResponse(json.dumps(outcome).encode())
+
+
+def ok(token=SECRET_KEY, key_id="key_1"):
+    return {"access_token": token, "key_id": key_id, "expires_in": 21600, "token_type": "N_A"}
+
+
+class ExchangeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.output = os.path.join(self.tmp.name, "github_output")
+        self.env = {
+            "INPUT_PROFILE": "default",
+            "ACTIONS_ID_TOKEN_REQUEST_URL": OIDC_URL,
+            "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "req-token",
+            "RUNNER_TEMP": self.tmp.name,
+            "GITHUB_OUTPUT": self.output,
+        }
+        self.sleeps = []
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_script(self, accounts, opener, **extra):
+        env = dict(self.env, INPUT_WORDLIFT_ACCOUNTS=accounts, **extra)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = ex.run(env, opener=opener, sleep=self.sleeps.append)
+        return code, out.getvalue()
+
+    def keys_file(self):
+        if not os.path.exists(self.output):
+            return None
+        for line in Path(self.output).read_text().splitlines():
+            if line.startswith("keys_file="):
+                return line.split("=", 1)[1]
+        return None
+
+    def test_parse_entries_accepts_profiles_comments_and_rejects_bad_lines(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            entries = ex.parse_entries("# comment\n\nWORDLIFT_API_KEY=123\n avalara:WORDLIFT_API_KEY_AV=456 \nbad line\nX=abc\n")
+        self.assertEqual(
+            [ex.Entry("WORDLIFT_API_KEY", "123"), ex.Entry("WORDLIFT_API_KEY_AV", "456", "avalara")], entries
+        )
+        self.assertEqual(2, out.getvalue().count("::warning"))
+        self.assertIn("line 5", out.getvalue())
+
+    def test_select_entries_prefers_profile_specific_entry(self):
+        entries = [ex.Entry("K", "1"), ex.Entry("K", "2", "a"), ex.Entry("L", "3", "b")]
+        self.assertEqual([ex.Entry("K", "2", "a")], ex.select_entries(entries, "a"))
+        self.assertEqual([ex.Entry("K", "1")], ex.select_entries(entries, "c"))
+
+    def test_success_writes_masked_key_file_and_logs_no_secret(self):
+        opener = FakeOpener([ok()])
+        code, out = self.run_script("WORDLIFT_API_KEY=123", opener)
+        self.assertEqual(0, code)
+        path = self.keys_file()
+        self.assertEqual(f"WORDLIFT_API_KEY={SECRET_KEY}\n", Path(path).read_text())
+        self.assertEqual(0o600, stat.S_IMODE(os.stat(path).st_mode))
+        self.assertIn(f"::add-mask::{SECRET_KEY}", out)
+        self.assertIn("::add-mask::jwt-1", out)
+        # The only lines carrying secrets are the mask commands.
+        for line in out.splitlines():
+            if not line.startswith("::add-mask::"):
+                self.assertNotIn(SECRET_KEY, line)
+                self.assertNotIn("jwt-1", line)
+        self.assertIn("key_id key_1", out)
+
+        oidc = opener.oidc_requests[0]
+        self.assertEqual(OIDC_URL + "&audience=https%3A%2F%2Fapi.wordlift.io", oidc.full_url)
+        self.assertEqual("bearer req-token", oidc.get_header("Authorization"))
+        request = opener.exchange_requests[0]
+        self.assertEqual("POST", request.get_method())
+        self.assertEqual(ex.TOKEN_EXCHANGE_URL, request.full_url)
+        self.assertEqual("application/x-www-form-urlencoded", request.get_header("Content-type"))
+        form = dict(urllib.parse.parse_qsl(request.data.decode()))
+        self.assertEqual(
+            {
+                "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+                "subject_token": "jwt-1",
+                "subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
+                "audience": "account:123",
+                "requested_token_type": "urn:wordlift:params:oauth:token-type:api-key",
+            },
+            form,
+        )
+
+    def test_only_selected_profile_is_minted_with_fresh_oidc_token_each(self):
+        opener = FakeOpener([ok("wle_c"), ok("wle_a")])
+        accounts = "default:K_A=1\nother:K_B=2\nK_C=3"
+        self.run_script(accounts, opener)
+        audiences = [dict(urllib.parse.parse_qsl(r.data.decode()))["audience"] for r in opener.exchange_requests]
+        self.assertEqual(["account:3", "account:1"], audiences)
+        subjects = [dict(urllib.parse.parse_qsl(r.data.decode()))["subject_token"] for r in opener.exchange_requests]
+        self.assertEqual(["jwt-1", "jwt-2"], subjects)
+        self.assertEqual("K_C=wle_c\nK_A=wle_a\n", Path(self.keys_file()).read_text())
+
+    def test_no_selected_entry_does_nothing(self):
+        opener = FakeOpener()
+        code, out = self.run_script("other:K=1", opener)
+        self.assertEqual(0, code)
+        self.assertEqual([], opener.oidc_requests)
+        self.assertIsNone(self.keys_file())
+        self.assertIn("selects no account", out)
+
+    def test_missing_id_token_permission_falls_back(self):
+        opener = FakeOpener()
+        env_without_oidc = {k: v for k, v in self.env.items() if not k.startswith("ACTIONS_ID_TOKEN")}
+        self.env = env_without_oidc
+        code, out = self.run_script("K=1", opener)
+        self.assertEqual(0, code)
+        self.assertIn("id-token: write", out)
+        self.assertIn("::warning", out)
+        self.assertIsNone(self.keys_file())
+
+    def test_client_error_falls_back_without_retry_and_reports_problem(self):
+        opener = FakeOpener([http_error(400, {"error": "invalid_target", "title": "Bad target", "detail": "x"})])
+        code, out = self.run_script("K=1", opener, K="old-secret")
+        self.assertEqual(0, code)
+        self.assertEqual(1, len(opener.exchange_requests))
+        self.assertIn("HTTP 400 invalid_target / Bad target", out)
+        self.assertIn("using the existing secret", out)
+        self.assertNotIn("old-secret", out)
+        self.assertIsNone(self.keys_file())
+
+    def test_client_error_without_secret_warns_worai_may_fail(self):
+        code, out = self.run_script("K=1", FakeOpener([http_error(429, {})]))
+        self.assertIn("HTTP 429", out)
+        self.assertIn("no secret either", out)
+
+    def test_server_errors_are_retried_then_succeed(self):
+        opener = FakeOpener([http_error(503, {}), urllib.error.URLError("down"), ok()])
+        self.run_script("K=1", opener)
+        self.assertEqual(3, len(opener.exchange_requests))
+        self.assertEqual(3, len(opener.oidc_requests))
+        self.assertEqual([2, 4], self.sleeps)
+        self.assertIsNotNone(self.keys_file())
+
+    def test_server_errors_exhaust_attempts_and_fall_back(self):
+        opener = FakeOpener([http_error(500, {})] * 3)
+        _, out = self.run_script("K=1", opener)
+        self.assertEqual(3, len(opener.exchange_requests))
+        self.assertIn("HTTP 500", out)
+        self.assertIsNone(self.keys_file())
+
+    def test_unexpected_response_is_rejected(self):
+        for payload in ({"access_token": "not-a-wle-key"}, {}, ["x"]):
+            with self.subTest(payload=payload):
+                _, out = self.run_script("K=1", FakeOpener([payload]))
+                self.assertIn("response has no WordLift key", out)
+                self.assertIsNone(self.keys_file())
+
+    def test_non_json_error_body(self):
+        error = urllib.error.HTTPError(ex.TOKEN_EXCHANGE_URL, 502, "x", {}, io.BytesIO(b"<html>"))
+        error2 = urllib.error.HTTPError(ex.TOKEN_EXCHANGE_URL, 400, "x", {}, io.BytesIO(b"<html>"))
+        _, out = self.run_script("K=1", FakeOpener([error, error2]))
+        self.assertIn("HTTP 400;", out)
+
+    def test_oidc_failures(self):
+        cases = [
+            (urllib.error.HTTPError(OIDC_URL, 403, "x", {}, io.BytesIO(b"")), "OIDC token request failed: HTTP 403"),
+            (urllib.error.URLError("down"), "OIDC token request failed: URLError"),
+        ]
+        for outcome, expected in cases:
+            with self.subTest(expected=expected):
+                opener = FakeOpener(oidc_outcomes=[outcome] * 3)
+                _, out = self.run_script("K=1", opener)
+                self.assertIn(expected, out)
+                self.assertEqual([], opener.exchange_requests)
+
+    def test_oidc_response_without_token(self):
+        class EmptyOidc(FakeOpener):
+            def __call__(self, request, timeout):
+                return FakeResponse(b"{}")
+
+        _, out = self.run_script("K=1", EmptyOidc())
+        self.assertIn("OIDC token response has no token", out)
+
+    def test_main_never_fails_on_unexpected_error(self):
+        original = ex.run
+        ex.run = lambda env: (_ for _ in ()).throw(RuntimeError("boom"))
+        try:
+            out = io.StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(0, ex.main())
+            self.assertIn("RuntimeError", out.getvalue())
+        finally:
+            ex.run = original
+
+
+if __name__ == "__main__":
+    unittest.main()

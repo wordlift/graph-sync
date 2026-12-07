@@ -14,6 +14,7 @@
 - `playwright_browser` (optional, default `chromium`)
 - `cache_enabled` (optional, default `true`)
 - `cache_key_suffix` (optional, default empty string)
+- `wordlift_accounts` (optional, default empty; newline list of `[profile:]ENV_VAR=account_id`)
 - `graph_kpis_enabled` (optional, default `false`)
 - `graph_kpis_snapshot_date` (optional, default current UTC date)
 - `graph_kpis_api_url` (optional, default `https://api.wordlift.io`)
@@ -79,6 +80,27 @@ The action installs Playwright via:
 7. Execute command from `working_directory`.
 8. When `output_dir` is set, publish `graph_sync_report.md` to the job summary and upload all files under `output_dir` as a `graph-sync-report-<profile>` artifact.
 
+## WordLift Key Exchange (GitHub OIDC)
+
+- Runs only when `wordlift_accounts` is non-empty, after installation and before `worai graph sync run`.
+- Entries are `[profile:]ENV_VAR=account_id` (`ENV_VAR` matches `[A-Za-z_][A-Za-z0-9_]*`, `account_id` is digits).
+  Invalid lines are skipped with a warning. An entry applies when it has no profile prefix or its prefix equals
+  `profile`; for one `ENV_VAR`, a profile-specific entry wins over a generic one.
+- Per selected entry: request a fresh GitHub OIDC token with audience `https://api.wordlift.io` (the exchange
+  refuses a reused `jti`), then `POST https://api.wordlift.io/token-exchanges` form-encoded with
+  `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`, `subject_token`,
+  `subject_token_type=urn:ietf:params:oauth:token-type:jwt`, `audience=account:<account_id>`,
+  `requested_token_type=urn:wordlift:params:oauth:token-type:api-key`.
+- OIDC tokens and returned keys are masked with `::add-mask::` before anything else is logged. The log shows the
+  variable name, account id, `key_id` and `expires_in` only.
+- A response is accepted only if `access_token` starts with `wle_`. HTTP 5xx and network errors are retried up to
+  3 attempts (2 s, 4 s backoff); 4xx is not retried.
+- Minted keys go to a 0600 file in `RUNNER_TEMP` (step output `keys_file`). `run-worai.sh` and `run-graph-kpis.sh`
+  export them over the caller's environment just before running `worai`; a final `always()` step deletes the file.
+  Keys are not written to `GITHUB_ENV`.
+- Fallback: missing OIDC permission, any exchange failure or any unexpected error yields a `::warning::` and the
+  entry is skipped, so `worai` reads the caller's `ENV_VAR` (the legacy secret). The exchange step always exits 0.
+
 ## Graph KPI Upload
 
 When `graph_kpis_enabled` is true and `graph sync run` succeeds:
@@ -114,7 +136,7 @@ Graph KPI upload failures are warning-only by default. When `graph_kpis_fail_on_
 - Workflow `.github/workflows/release.yml` is triggered on semantic version tag pushes (`vMAJOR.MINOR.PATCH`).
 - The workflow:
   - validates tag format (`vMAJOR.MINOR.PATCH`)
-  - force-updates major alias tag (`v<major>`)
   - force-updates minor alias tag (`v<major>.<minor>`)
+  - force-updates major alias tag (`v<major>`), unless the annotated release tag message contains `[hold-major]`
   - publishes GitHub Release with generated notes (skips if already present)
   - writes a post-release summary for required manual Marketplace publication fields
