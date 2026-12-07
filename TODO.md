@@ -33,11 +33,12 @@
 - [x] Add optional `log_level` input that maps to `WORAI_LOG_LEVEL` and sync tests/docs/specs.
 - [x] Add optional post-sync graph KPI export, calculation, and WordLift API upload.
 - [x] Add `wordlift_accounts`: GitHub OIDC token exchange for short-lived WordLift keys with secret fallback (KEY-07, `v6.12.0`).
+- [x] Add `wordlift_account_id` / `wordlift_api_key_env`: one-account form of the key exchange (`v6.13.0`).
 - [x] Let the release workflow hold the major alias for `[hold-major]` pilot releases.
 
 ## Future
 
-- [ ] Promote `v6` to `v6.12.x` after the one-repo OIDC pilot (KEY-07), then migrate the other repos (KEY-10).
+- [ ] Promote `v6` to `v6.13.x` after the one-repo OIDC pilot (KEY-07), then migrate the other repos (KEY-10).
 
 - [x] Add automated release workflow for version tags and major/minor alias tag force updates.
 - [ ] Add a dedicated preflight workflow that validates Marketplace checklist fields before tagging.

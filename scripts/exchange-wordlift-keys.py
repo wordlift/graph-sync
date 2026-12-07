@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Exchange the job's GitHub OIDC token for short-lived WordLift keys (KEY-07).
 
-Reads INPUT_WORDLIFT_ACCOUNTS, one entry per line: ``[profile:]ENV_VAR=account_id``.
-Entries without a profile prefix apply to every profile; prefixed entries apply only
-when INPUT_PROFILE matches. For each selected entry it requests a fresh GitHub OIDC
+Reads INPUT_WORDLIFT_ACCOUNT_ID (the selected profile's account, exported as
+INPUT_WORDLIFT_API_KEY_ENV, default WORDLIFT_API_KEY) and INPUT_WORDLIFT_ACCOUNTS, one
+entry per line: ``[profile:]ENV_VAR=account_id``. Entries without a profile prefix apply
+to every profile; prefixed entries, and the account id, apply only to INPUT_PROFILE and
+win for the same variable. For each selected entry it requests a fresh GitHub OIDC
 token (the exchange refuses a reused ``jti``), calls ``POST /token-exchanges``
 (RFC 8693) and writes ``ENV_VAR=wle_...`` to a 0600 file under RUNNER_TEMP. The file
 path is published as the ``keys_file`` step output; the run scripts load it.
@@ -36,8 +38,11 @@ KEY_ID_RE = re.compile(r"^[A-Za-z0-9_]+$")
 TIMEOUT_SECONDS = 30
 MAX_ATTEMPTS = 3
 
+DEFAULT_KEY_ENV = "WORDLIFT_API_KEY"
+ENV_VAR_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+ACCOUNT_ID_RE = re.compile(r"[0-9]+")
 ENTRY_RE = re.compile(
-    r"^(?:(?P<profile>[A-Za-z0-9_.-]+):)?(?P<env>[A-Za-z_][A-Za-z0-9_]*)=(?P<account>[0-9]+)$"
+    rf"^(?:(?P<profile>[A-Za-z0-9_.-]+):)?(?P<env>{ENV_VAR_RE.pattern})=(?P<account>{ACCOUNT_ID_RE.pattern})$"
 )
 
 
@@ -88,6 +93,18 @@ def parse_entries(raw: str) -> List[Entry]:
             continue
         entries.append(Entry(match["env"], match["account"], match["profile"]))
     return entries
+
+
+def account_id_entry(env: dict) -> Optional[Entry]:
+    """The entry of the ``wordlift_account_id`` input, scoped to the selected profile."""
+    account_id = env.get("INPUT_WORDLIFT_ACCOUNT_ID", "").strip()
+    if not account_id:
+        return None
+    env_var = env.get("INPUT_WORDLIFT_API_KEY_ENV", "").strip() or DEFAULT_KEY_ENV
+    if not ACCOUNT_ID_RE.fullmatch(account_id) or not ENV_VAR_RE.fullmatch(env_var):
+        warn("wordlift_account_id must be digits and wordlift_api_key_env a variable name; ignoring them")
+        return None
+    return Entry(env_var, account_id, env.get("INPUT_PROFILE", ""))
 
 
 def select_entries(entries: List[Entry], profile: str) -> List[Entry]:
@@ -194,9 +211,11 @@ def write_keys_file(keys: dict, runner_temp: str) -> str:
 
 
 def run(env: dict, opener: Opener = _default_opener, sleep: Callable[[float], None] = time.sleep) -> int:
-    entries = select_entries(parse_entries(env.get("INPUT_WORDLIFT_ACCOUNTS", "")), env.get("INPUT_PROFILE", ""))
+    entries = parse_entries(env.get("INPUT_WORDLIFT_ACCOUNTS", ""))
+    entries += filter(None, [account_id_entry(env)])
+    entries = select_entries(entries, env.get("INPUT_PROFILE", ""))
     if not entries:
-        log("wordlift_accounts selects no account for this profile; using the existing WORDLIFT_API_KEY* secrets.")
+        log("No WordLift account selected for this profile; using the existing WORDLIFT_API_KEY* variables.")
         return 0
 
     if not env.get("ACTIONS_ID_TOKEN_REQUEST_URL") or not env.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN"):

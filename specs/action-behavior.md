@@ -14,6 +14,8 @@
 - `playwright_browser` (optional, default `chromium`)
 - `cache_enabled` (optional, default `true`)
 - `cache_key_suffix` (optional, default empty string)
+- `wordlift_account_id` (optional, default empty; digits, the selected profile's account)
+- `wordlift_api_key_env` (optional, default `WORDLIFT_API_KEY`; variable that receives that account's key)
 - `wordlift_accounts` (optional, default empty; newline list of `[profile:]ENV_VAR=account_id`)
 - `graph_kpis_enabled` (optional, default `false`)
 - `graph_kpis_snapshot_date` (optional, default current UTC date)
@@ -82,7 +84,11 @@ The action installs Playwright via:
 
 ## WordLift Key Exchange (GitHub OIDC)
 
-- Runs only when `wordlift_accounts` is non-empty, after installation and before `worai graph sync run`.
+- Runs only when `wordlift_account_id` or `wordlift_accounts` is non-empty, after installation and before
+  `worai graph sync run`.
+- `wordlift_account_id` (digits, surrounding spaces trimmed) is an entry for `wordlift_api_key_env`
+  (default `WORDLIFT_API_KEY`) scoped to `profile`; it wins over a `wordlift_accounts` entry for the same
+  variable. An invalid account id or variable name is ignored with a warning.
 - Entries are `[profile:]ENV_VAR=account_id` (`ENV_VAR` matches `[A-Za-z_][A-Za-z0-9_]*`, `account_id` is digits).
   Invalid lines are skipped with a warning. An entry applies when it has no profile prefix or its prefix equals
   `profile`; for one `ENV_VAR`, a profile-specific entry wins over a generic one.
