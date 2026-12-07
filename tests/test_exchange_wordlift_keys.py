@@ -201,7 +201,7 @@ class ExchangeTest(unittest.TestCase):
         self.assertIsNone(self.keys_file())
 
     def test_unexpected_response_is_rejected(self):
-        for payload in ({"access_token": "not-a-wle-key"}, {"access_token": "wle_a\nX=1"}, {}, ["x"]):
+        for payload in ({"access_token": "not-a-wle-key"}, {"access_token": "wle_a\nX=1"}, {"access_token": "wle_a\n"}, {}, ["x"]):
             with self.subTest(payload=payload):
                 _, out = self.run_script("K=1", FakeOpener([payload]))
                 self.assertIn("response has no WordLift key", out)

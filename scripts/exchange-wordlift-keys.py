@@ -166,7 +166,7 @@ def exchange(entry: Entry, subject_token: str, opener: Opener) -> dict:
     except (urllib.error.URLError, OSError, ValueError) as error:
         raise ExchangeError(f"request failed: {type(error).__name__}", True)
     key = payload.get("access_token") if isinstance(payload, dict) else None
-    if not isinstance(key, str) or not KEY_RE.match(key):
+    if not isinstance(key, str) or not KEY_RE.fullmatch(key):
         raise ExchangeError("response has no WordLift key")
     mask(key)
     return payload
@@ -221,9 +221,9 @@ def run(env: dict, opener: Opener = _default_opener, sleep: Callable[[float], No
         keys[entry.env_var] = payload["access_token"]
         # Only log server fields of a known shape, so they cannot carry workflow commands.
         key_id = payload.get("key_id")
-        key_id = key_id if isinstance(key_id, str) and KEY_ID_RE.match(key_id) else "unknown"
+        key_id = key_id if isinstance(key_id, str) and KEY_ID_RE.fullmatch(key_id) else "unknown"
         expires_in = payload.get("expires_in")
-        expires_in = expires_in if isinstance(expires_in, int) else "unknown"
+        expires_in = expires_in if isinstance(expires_in, int) and not isinstance(expires_in, bool) else "unknown"
         log(
             f"Exchanged GitHub OIDC token for a WordLift key in {entry.env_var} "
             f"(account {entry.account_id}, key_id {key_id}, expires_in {expires_in}s)."
