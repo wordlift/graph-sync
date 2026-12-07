@@ -101,8 +101,11 @@ def account_id_entry(env: dict) -> Optional[Entry]:
     if not account_id:
         return None
     env_var = env.get("INPUT_WORDLIFT_API_KEY_ENV", "").strip() or DEFAULT_KEY_ENV
-    if not ACCOUNT_ID_RE.fullmatch(account_id) or not ENV_VAR_RE.fullmatch(env_var):
-        warn("wordlift_account_id must be digits and wordlift_api_key_env a variable name; ignoring them")
+    if not ACCOUNT_ID_RE.fullmatch(account_id):
+        warn("wordlift_account_id must be digits; ignoring it")
+        return None
+    if not ENV_VAR_RE.fullmatch(env_var):
+        warn("wordlift_api_key_env must be a variable name ([A-Za-z_][A-Za-z0-9_]*); ignoring wordlift_account_id")
         return None
     return Entry(env_var, account_id, env.get("INPUT_PROFILE", ""))
 
@@ -221,7 +224,7 @@ def run(env: dict, opener: Opener = _default_opener, sleep: Callable[[float], No
     if not env.get("ACTIONS_ID_TOKEN_REQUEST_URL") or not env.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN"):
         warn(
             "GitHub OIDC is unavailable (the workflow needs 'permissions: id-token: write'); "
-            "falling back to the existing WORDLIFT_API_KEY* secrets"
+            "falling back to the existing WORDLIFT_API_KEY* variables, if any"
         )
         return 0
 
@@ -233,7 +236,7 @@ def run(env: dict, opener: Opener = _default_opener, sleep: Callable[[float], No
             reason = str(error) if isinstance(error, ExchangeError) else f"unexpected {type(error).__name__}"
             warn(
                 f"token exchange failed for {entry.env_var} (account {entry.account_id}): {reason}; "
-                f"falling back to {entry.env_var} from the workflow env (the existing secret)"
+                f"falling back to {entry.env_var} from the workflow env (typically a secret)"
                 + ("" if env.get(entry.env_var) else f"; {entry.env_var} is not set here, so worai may fail")
             )
             continue
@@ -261,7 +264,7 @@ def main() -> int:
     try:
         return run(dict(os.environ))
     except Exception as error:  # noqa: BLE001 - never fail the sync over the exchange
-        warn(f"token exchange skipped after {type(error).__name__}; using the existing WORDLIFT_API_KEY* secrets")
+        warn(f"token exchange skipped after {type(error).__name__}; using the existing WORDLIFT_API_KEY* variables, if any")
         return 0
 
 
