@@ -93,7 +93,9 @@ The action installs Playwright via:
   `requested_token_type=urn:wordlift:params:oauth:token-type:api-key`.
 - OIDC tokens and returned keys are masked with `::add-mask::` before anything else is logged. The log shows the
   variable name, account id, `key_id` and `expires_in` only.
-- A response is accepted only if `access_token` starts with `wle_`. HTTP 5xx and network errors are retried up to
+- A response is accepted only if `access_token` matches `^wle_[0-9A-Za-z]+$` (service-manager base62 key format).
+  Logged `key_id`/`expires_in` are printed only when they match a safe shape, so server text cannot inject
+  workflow commands; warning text is escaped like `core.warning`. HTTP 5xx and network errors are retried up to
   3 attempts (2 s, 4 s backoff); 4xx is not retried.
 - Minted keys go to a 0600 file in `RUNNER_TEMP` (step output `keys_file`). `run-worai.sh` and `run-graph-kpis.sh`
   export them over the caller's environment just before running `worai`; a final `always()` step deletes the file.

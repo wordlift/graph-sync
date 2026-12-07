@@ -183,7 +183,7 @@ class ExchangeTest(unittest.TestCase):
     def test_rate_limit_falls_back_without_retry(self):
         code, out = self.run_script("K=1", FakeOpener([http_error(429, {})]))
         self.assertIn("HTTP 429", out)
-        self.assertIn("falling back to K", out)
+        self.assertIn("K is not set here", out)
 
     def test_server_errors_are_retried_then_succeed(self):
         opener = FakeOpener([http_error(503, {}), urllib.error.URLError("down"), ok()])
@@ -262,6 +262,13 @@ class ExchangeTest(unittest.TestCase):
         _, out = self.run_script("K=1", FakeOpener([http_error(400, {"error": "invalid_grant", "title": title})]))
         self.assertNotIn("\n::stop-commands", out)
         self.assertIn("x%0A::stop-commands::tok%0D%25", out)
+
+    def test_logged_server_fields_are_sanitised(self):
+        payload = {"access_token": SECRET_KEY, "key_id": "x\n::stop-commands::t", "expires_in": "1\n::error::y"}
+        _, out = self.run_script("K=1", FakeOpener([payload]))
+        self.assertNotIn("::stop-commands", out)
+        self.assertNotIn("::error", out)
+        self.assertIn("key_id unknown, expires_in unknowns", out)
 
     def test_main_never_fails_on_unexpected_error(self):
         original = ex.run

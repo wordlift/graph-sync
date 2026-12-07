@@ -31,7 +31,8 @@ TOKEN_EXCHANGE_URL = "https://api.wordlift.io/token-exchanges"
 GRANT_TYPE = "urn:ietf:params:oauth:grant-type:token-exchange"
 SUBJECT_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:jwt"
 REQUESTED_TOKEN_TYPE = "urn:wordlift:params:oauth:token-type:api-key"
-KEY_RE = re.compile(r"^wle_[A-Za-z0-9_]+$")
+KEY_RE = re.compile(r"^wle_[0-9A-Za-z]+$")  # service-manager ApiKeyFormat: base62
+KEY_ID_RE = re.compile(r"^[A-Za-z0-9_]+$")
 TIMEOUT_SECONDS = 30
 MAX_ATTEMPTS = 3
 
@@ -214,13 +215,18 @@ def run(env: dict, opener: Opener = _default_opener, sleep: Callable[[float], No
             warn(
                 f"token exchange failed for {entry.env_var} (account {entry.account_id}): {reason}; "
                 f"falling back to {entry.env_var} from the workflow env (the existing secret)"
+                + ("" if env.get(entry.env_var) else f"; {entry.env_var} is not set here, so worai may fail")
             )
             continue
         keys[entry.env_var] = payload["access_token"]
+        # Only log server fields of a known shape, so they cannot carry workflow commands.
+        key_id = payload.get("key_id")
+        key_id = key_id if isinstance(key_id, str) and KEY_ID_RE.match(key_id) else "unknown"
+        expires_in = payload.get("expires_in")
+        expires_in = expires_in if isinstance(expires_in, int) else "unknown"
         log(
             f"Exchanged GitHub OIDC token for a WordLift key in {entry.env_var} "
-            f"(account {entry.account_id}, key_id {payload.get('key_id', 'unknown')}, "
-            f"expires_in {payload.get('expires_in', 'unknown')}s)."
+            f"(account {entry.account_id}, key_id {key_id}, expires_in {expires_in}s)."
         )
 
     if keys:

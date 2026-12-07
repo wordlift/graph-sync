@@ -225,7 +225,7 @@ printf 'WORDLIFT_API_KEY=wle_exchanged\n' > "$TMP_DIR/keys.env"
 rm -f "$TMP_DIR/api-keys.txt"
 code=$(run_case exchanged_key "${BASE_ENV[@]}" WORAI_API_KEY_FILE="$TMP_DIR/api-keys.txt" WORDLIFT_API_KEY="legacy" WORDLIFT_KEYS_FILE="$TMP_DIR/keys.env" INPUT_GRAPH_KPIS_ENABLED="true" INPUT_PROFILE="prod" INPUT_WORKING_DIRECTORY="$WORK_DIR" INPUT_OUTPUT_DIR="$TMP_DIR/out-key" INPUT_GRAPH_KPIS_SNAPSHOT_DATE="2026-06-23" "$SCRIPT")
 assert_eq "0" "$code" "exchanged key KPI run should succeed"
-assert_eq "wle_exchanged" "$(sort -u "$TMP_DIR/api-keys.txt")" "worai export and push should see the exchanged key"
+assert_eq $'wle_exchanged\nwle_exchanged' "$(cat "$TMP_DIR/api-keys.txt")" "worai export and push should both see the exchanged key"
 
 if [[ "$fail_count" -ne 0 ]]; then
   echo "\n$fail_count test(s) failed, $pass_count passed"
