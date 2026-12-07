@@ -16,3 +16,4 @@ jobs:
           ./tests/install-playwright.sh
           ./tests/resolve-cache-key.sh
           ./tests/run-graph-kpis.sh
+          ./tests/exchange-wordlift-keys.sh

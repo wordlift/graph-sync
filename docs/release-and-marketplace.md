@@ -7,13 +7,27 @@
    - `./tests/install-worai.sh`
    - `./tests/install-playwright.sh`
    - `./tests/resolve-cache-key.sh`
+   - `./tests/run-graph-kpis.sh`
+   - `./tests/exchange-wordlift-keys.sh`
 2. Push a semantic version tag (example `v6.0.0`) to GitHub.
 3. Workflow `.github/workflows/release.yml` runs automatically and will:
    - validate tag format (`vMAJOR.MINOR.PATCH`)
-   - force-update major alias tag `v<major>` to the same commit (for example `v6`)
+   - force-update major alias tag `v<major>` to the same commit (for example `v6`), unless the annotated tag message contains `[hold-major]`
    - force-update minor alias tag `v<major>.<minor>` to the same commit (for example `v6.5`)
    - create a GitHub Release with generated notes
 4. Marketplace publication remains a manual UI step in GitHub Release edit page.
+
+### Pilot releases
+
+To ship a release that only pinned consumers use, tag it with the marker and promote it later by hand:
+
+```bash
+git tag -a v6.12.0 -m "v6.12.0 [hold-major]"
+git push origin refs/tags/v6.12.0
+# after the pilot:
+git tag -fa v6 -m "Alias v6 -> v6.12.0" v6.12.0^{commit}
+git push --force origin refs/tags/v6
+```
 
 ## Consumer Pinning
 

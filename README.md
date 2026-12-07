@@ -27,6 +27,7 @@ GitHub Action to install `worai`, install Python Playwright + Chromium, and run:
 | `cache_enabled`      | No       | `true`     | Enables dependency cache for pip and Playwright browser binaries when truthy (`true/1/yes`).                       |
 | `output_dir`         | No       | `''`       | Directory for output artifacts (`graph_sync_report.md`, `graph_sync_failures.csv`). When set, the report is written and published to the job summary. Requires `worai>=6.19.0`; silently skipped on older versions. |
 | `cache_key_suffix`   | No       | `''`       | Optional cache key suffix. When empty, action derives `<worai_version>-<playwright_version>-<playwright_browser>`. |
+| `wordlift_accounts`  | No       | `''`       | Newline list of `[profile:]ENV_VAR=account_id`. Mints a short-lived WordLift key per selected entry from the job's GitHub OIDC token; see [Keyless WordLift keys](#keyless-wordlift-keys-github-oidc). |
 | `graph_kpis_enabled` | No       | `false`    | When truthy, export the graph after a successful sync, then calculate and upload a graph KPI snapshot. |
 | `graph_kpis_snapshot_date` | No | `''`       | Snapshot date for the KPI upload as `YYYY-MM-DD`. Defaults to the current UTC date. |
 | `graph_kpis_api_url` | No | `https://api.wordlift.io` | HTTPS origin URL for WordLift graph KPI APIs. |
@@ -150,6 +151,45 @@ jobs:
 
 The selected profile must expose `api_key`, either as a literal value or an environment interpolation such as `${WORDLIFT_API_KEY}`. `worai` uses the same key to resolve the account URL and upload the KPI snapshot.
 
+## Keyless WordLift keys (GitHub OIDC)
+
+Since `v6.12.0` the action can mint a short-lived WordLift key (`wle_…`, 6 h by default) for each run instead of
+reading a long-lived `WORDLIFT_API_KEY` secret. The account's owner or a WordLift admin must first turn on the
+account's graph-sync workload-identity binding (`PUT /accounts/{account_id}/graph-sync/workload-identity`).
+
+```yaml
+permissions:
+  contents: read
+  id-token: write   # lets the job request a GitHub OIDC token
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: wordlift/graph-sync@v6.12.0
+        with:
+          profile: default
+          wordlift_accounts: |
+            WORDLIFT_API_KEY=12345
+        env:
+          WORDLIFT_API_KEY: ${{ secrets.WORDLIFT_API_KEY }}   # fallback, remove once OIDC runs are green
+```
+
+- Each line is `[profile:]ENV_VAR=account_id`. `ENV_VAR` is the variable the profile's `api_key` interpolates
+  (for example `api_key = "${WORDLIFT_API_KEY}"`). Lines with a `profile:` prefix are used only when that profile
+  runs; lines without one are used for every profile. Blank lines and `#` comments are ignored.
+  Multi-profile repos list one line per profile, for example `avalara:WORDLIFT_API_KEY_AVALARA=67890`.
+- For each selected line the action requests a GitHub OIDC token with audience `https://api.wordlift.io`, exchanges
+  it at `POST https://api.wordlift.io/token-exchanges` (RFC 8693, `audience=account:<id>`), masks the key with
+  `::add-mask::`, and hands it to `worai` (sync and graph KPI steps only) as `ENV_VAR`. The key is kept in a 0600
+  file under `RUNNER_TEMP`, removed at the end of the action, and never exported to later workflow steps.
+- **Fallback:** if `id-token: write` is missing or an exchange fails (after retrying 5xx/network errors twice), the
+  action logs a warning naming the variable and account (never a value) and `worai` uses the `ENV_VAR` the caller
+  set, typically the existing secret. The step itself never fails the job.
+- The binding accepts only the repo's `graph-sync.yml` workflow on `refs/heads/main` for `schedule`,
+  `workflow_dispatch` and `push` events, so runs from other branches or pull requests fall back to the secret.
+
 ## Optional Runner Setup
 
 - `actions/checkout` is required only if your config file is in the repo workspace.
@@ -198,7 +238,7 @@ export WORAI_PROFILE="acme_sitemap"
 - If using tags, use managed aliases:
   - major alias (`@v6`) tracks latest `v6.x.y`
 - minor alias (`@v6.5`) tracks latest `v6.5.z`
-- The release workflow force-updates both alias tags on each release tag push.
+- The release workflow force-updates both alias tags on each release tag push, except that an annotated release tag whose message contains `[hold-major]` leaves the major alias where it is (pilot releases; see `VERSIONING.md`).
 - This repository includes automated release workflow `.github/workflows/release.yml` triggered by pushing tags like `v6.0.0`.
 - Marketplace publication itself is still a manual GitHub UI step; the release workflow adds a summary with a direct release link and checklist.
 - Versioning strategy and compatibility policy are documented in `VERSIONING.md`.
@@ -218,4 +258,5 @@ Run tests locally:
 ./tests/install-playwright.sh
 ./tests/resolve-cache-key.sh
 ./tests/run-graph-kpis.sh
+./tests/exchange-wordlift-keys.sh
 ```

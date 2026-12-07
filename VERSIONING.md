@@ -11,7 +11,7 @@ This repository uses a lockstep-major versioning strategy with `worai`.
    - tests, docs, and release automation improvements are shipped
    - default `worai_version` is bumped within the same major line
 4. Any default `worai_version` bump across majors requires a new action major release.
-5. Major alias tags (`v6`, `v7`, ...) must always point to the latest immutable release tag in that major line.
+5. Major alias tags (`v6`, `v7`, ...) must always point to the latest immutable release tag in that major line, except while a release tagged `[hold-major]` is piloted with pinned consumers; it is promoted by hand once the pilot passes.
 6. Minor alias tags (`v6.5`, `v7.2`, ...) must always point to the latest immutable release tag in that minor line.
 
 ## Compatibility

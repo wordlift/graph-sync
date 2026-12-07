@@ -4,13 +4,16 @@
 - `VERSIONING.md`: action and `worai` versioning and compatibility policy.
 - `LICENSE`: project license.
 - `action.yml`: action metadata and execution steps.
-- `.github/workflows/release.yml`: manual release automation for immutable tags and major/minor aliases.
+- `.github/workflows/release.yml`: release automation for immutable tags and major/minor aliases (`[hold-major]` keeps the major alias).
 - `scripts/install-worai.sh`: pinned `worai` installer with Python preflight checks.
 - `scripts/install-playwright.sh`: optional Playwright/Chromium installer with input validation.
 - `scripts/resolve-cache-key.sh`: cache input validation and cache key suffix resolution.
 - `scripts/run-worai.sh`: runtime wrapper that validates inputs and runs `worai`.
 - `scripts/run-graph-kpis.sh`: optional post-sync graph export, audit, and KPI snapshot upload wrapper.
 - `scripts/graph-kpis.py`: helper for graph KPI profile key resolution, account id parsing, and payload generation.
+- `scripts/exchange-wordlift-keys.py`: exchanges the job's GitHub OIDC token for short-lived WordLift keys (`wordlift_accounts`).
+- `scripts/load-wordlift-keys.sh`: exports exchanged keys for `worai` in the run scripts.
+- `tests/exchange-wordlift-keys.sh`, `tests/test_exchange_wordlift_keys.py`: key exchange and loader tests.
 - `tests/run-worai.sh`: local test suite for wrapper behavior, including `debug` and `log_level`.
 - `tests/install-worai.sh`: local test suite for installer behavior.
 - `tests/install-playwright.sh`: local test suite for Playwright installer behavior.

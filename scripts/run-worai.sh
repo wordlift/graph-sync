@@ -76,6 +76,10 @@ esac
 
 echo "output_dir=${output_dir}" >> "$GITHUB_OUTPUT"
 
+# shellcheck source=scripts/load-wordlift-keys.sh
+source "$(dirname "${BASH_SOURCE[0]}")/load-wordlift-keys.sh"
+load_wordlift_keys
+
 cd "$working_directory"
 printf 'Running:'
 printf ' %q' "${cmd[@]}"
